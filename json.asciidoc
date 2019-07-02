@@ -1,0 +1,8 @@
+;; Description:
+;; It's all needs for xml pretty print
+(pretty-print--plugin
+ "json"
+ "json_pp -f json -json_opt pretty"
+ "Pretty print command for json."
+ "(string-match \"^[a-zA-Z]\" %S)"
+ "Check error in output.  In json_pp output there are error description at start of line with out {.")
