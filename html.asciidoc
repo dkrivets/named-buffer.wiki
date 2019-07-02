@@ -1,0 +1,8 @@
+;; Description:
+;; It's all needs for xml pretty print
+(pretty-print--plugin
+ "html"
+ "xmllint --format --html --pretty 2 -"
+ "Pretty print command for xml."
+ "(string-match \"-:1:\" %S)"
+ "Check error in output.  In xmllint output thers are -:1: on error.")
