@@ -1,0 +1,161 @@
+;;; pretty-print.el --- Creating named buffer -*- coding: utf-8; lexical-binding: t -*-
+
+;; Author: DKrivets
+;; Created: 30 Dec 2018
+;; Version: 0.0.1
+;; Keywords: pretty print, languages, programming, xml, json, html
+;; Homepage: https://github.com/dkrivets/text-buffer
+;; Package-Require: ((emacs "24"))
+
+;;; Commentary:
+;;  Pretty print using external tools.
+;;  Example of xml:
+;;  <note><to>Tove</to><from>Jani</from><heading>Reminder</heading><body>Don't forget me this weekend!</body></note>
+;;  Result:
+;;  <?xml version="1.0"?>
+;;  <note>
+;;    <to>Tove</to>
+;;    <from>Jani</from>
+;;    <heading>Reminder</heading>
+;;    <body>Don't forget me this weekend!</body>
+;;  </note>
+
+;; Uses
+;; (add-to-list 'load-path "/home/Krivec/.emacs.d/plugins/pretty-print")
+;; (require 'pretty-print)
+;; (global-set-key (kbd "C-c p") #'pretty-print)
+
+
+;;; Code:
+(require 'cl-lib)
+(require 'dash)
+
+(defgroup pretty-print nil "Pretty print. Use external tools for it." :group 'applications)
+
+(defcustom pretty-print--plugins-dir
+  "/home/Krivec/.emacs.d/plugins/pretty-print/plugins"
+  "Directory for plugin-scenario."
+  :type 'string
+  :group 'pretty-print)
+
+(defvar pretty-print--plugin-list '())
+
+(defmacro pretty-print--custom-var ( name cmd desc )
+  "Defcustom wrapper.
+NAME - variable name.
+CMD - value.
+DESC - description."
+  `(defcustom ,(intern name) ,cmd ,desc
+     :type 'string
+     :group 'pretty-print) )
+
+
+(defmacro pretty-print--plugin (type cmd cmd-desc err-regexp err-desc)
+  "Add to customize.
+TYPE - type for pretty print like xml or json.
+CMD - external command to format text.
+CMD-DESC - external command description.
+ERR-REGEXP - regexp for recognize error in cmd-output.
+ERR-DESC - regexp description."
+  (let ((my-var-type (format "pretty/%s" type))
+	(my-var-err-type (format "pretty/%s-err" type)))
+    `(progn
+       (pretty-print--custom-var ,my-var-type ,cmd ,cmd-desc)
+       (pretty-print--custom-var ,my-var-err-type ,err-regexp ,err-desc)
+       (add-to-list 'pretty-print--plugin-list ,type))))
+
+
+(defun pretty-print--check-plugins-dir ()
+  "Check plugins dir."
+  (file-directory-p pretty-print--plugins-dir))
+
+
+(defun pretty-print--autoload ()
+  "Check plugins and load list of them."
+  (let ((file-list (directory-files pretty-print--plugins-dir t "\.el$" nil)))
+    (mapcar 'load-file file-list)))
+
+
+(defun pretty-print--prompt ()
+  "Prompt help.  It depends on `pretty:plugin-list."
+  (let ((prompt "Pretty-print type: "))
+    (if (bound-and-true-p ido-mode)
+	(ido-completing-read prompt  pretty-print--plugin-list)
+      (completing-read prompt
+		       (mapcar (lambda (item) (list item (1+ (-elem-index item pretty-print--plugin-list)))) pretty-print--plugin-list)
+		       nil t ""))))
+
+
+(defmacro pretty-print--get-value-tmpl (tmpl variable)
+  "TMPL is template of value and VARIABLE is value of cmd from prompt."
+  `(symbol-value (intern (format ,tmpl ,variable))) )
+
+
+(defun pretty-print--check-error ( cmd err )
+  "Check error when on attemption too beautify code.
+CMD is full cmd/bash command.
+ERR is a variant to check."
+  ;; (message "------------- my:check-error")
+  ;; (message (format err cmd))
+  (let ((result-string (shell-command-to-string cmd)))
+    (let ((state (eval (car (read-from-string (format err result-string))))))
+      (if (eq state nil)
+	  (list 0 result-string)
+	(list 1 result-string)) )))
+
+
+(defun pretty-print--get-selected-text (start end)
+  "Get selected text in active buffer where START and END are text coordinates."
+  (interactive "r")
+  (if (use-region-p)
+      (buffer-substring-no-properties start end) ))
+
+
+(defun pretty-print--core (type text)
+  "Core code for pretty-print( Good variant to test with parameters).  TYPE of code.  TEXT part code."
+  (let ((cmd (pretty-print--get-value-tmpl "pretty/%s" type))
+	(err (pretty-print--get-value-tmpl "pretty/%s-err" type)) )
+    (pretty-print--check-error (format "echo %S | %s" text cmd) err)) )
+
+
+;;;###autoload
+(defun pretty-print ()
+  "Pretty print for text: JSON Pretty Code, XML Pretty Code, HTML Pretty Code.
+
+Uses.  Elisp example:
+  (add-to-list 'load-path \"PATH\")
+  (require 'pretty-print)
+  (global-set-key (kbd \"C-c p\") #'pretty-print)
+."
+  (interactive)
+  ;; Check is plugins dir exists
+  (if (eq t (pretty-print--check-plugins-dir))
+      (progn
+	;; Load list of plugins
+	(pretty-print--autoload)
+	;; Works with text
+	(let ((prompt-choise (pretty-print--prompt)))
+	  (let* ((b (if mark-active (min (point) (mark)) (point-min)))
+		 (e (if mark-active (max (point) (mark)) (point-max)))
+		 (text (pretty-print--get-selected-text b e)) )
+	    ;; Run my:pretty-print-core
+	    (let ((result (pretty-print--core prompt-choise text)))
+	      ;; Check results
+	      (if (eq (car result) 0 )
+		  (progn
+		    (delete-region b e)
+		    (insert (car (cdr result)))
+		    (message "Pretty-print has been done!") )
+                ;; Just uses user-error instead of message
+		;;(message (car (cdr result)))
+                (user-error (car (cdr result)))) ))))))
+
+
+;; Create pretty-print
+;(global-set-key (kbd "C-c p") #'pretty-print)
+
+;; Local Variables:
+;; indent-tabs-mode: nil
+;; End:
+(provide 'pretty-print)
+;;; pretty-print.el ends here
