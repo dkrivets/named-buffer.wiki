@@ -1,0 +1,99 @@
+;;; move-text-line.el --- Moving selected text or line in buffer -*- coding: utf-8; lexical-binding: t -*-
+
+;; Author: DKrivets
+;; Created: 06 Jun 2018
+;; Version: 0.0.1
+;; Keywords: move text, move line, buffer.
+;; Homepage: https://github.com/dkrivets/named-buffer
+;; Package-Require: ((emacs "24"))
+
+;;; Commentary:
+
+;;; Code:
+
+(defun move-text--get-selected-text (start end &optional property)
+  "Get selected text in buffer.
+Argumets:
+START - start point.
+END - end point.
+PROPERTY may be t or nil.  By default, it's nil."
+  (if (use-region-p)
+      (progn
+	(or property (setq property nil))
+	(if (eql property t)
+	    (buffer-substring start end)
+	  (buffer-substring-no-properties start end)))))
+
+ 
+(defun move-text--core (&optional direction)
+  "Move selected text by DIRECTION.
+DIRECTION may be 'up or 'down."
+  (interactive)
+  (or direction (setq direction 'up))
+  ;; Get selected text
+  (let* ((b (if mark-active (min (point) (mark)) (point-min)))
+	 (e (if mark-active (max (point) (mark)) (point-max)))
+	 (text (move-text--get-selected-text b e t)))
+    (kill-region b e)
+    (forward-line
+     (if (eql direction 'up) -1
+       (if (eql direction 'down) 1)))
+
+    (let ((start (point))
+	  ;; (p-new (- (line-end-position) (line-beginning-position)))
+	  )
+      (insert text)
+      (setq deactivate-mark nil)
+      (set-mark start))))
+
+
+(defun move-line--core (&optional direction)
+  "Move text line by DIRECTION.
+DIRECTION may be 'up or 'down."
+  (interactive)
+  (or direction (setq direction 'up))
+
+  ;; Kill line
+  (kill-whole-line)
+  ;; Forward by direction
+  (forward-line
+   (if (eql direction 'up) -1
+     (if (eql direction 'down) 1)))
+  ;; Get target point
+  (let ((target-point (point)))
+    ;; Go to begining of line
+    (beginning-of-line)
+    ;; Set deleted line
+    (yank)
+    ;; Go to target point
+    (goto-char target-point)))
+
+
+(defun move-text-line--core (arg)
+  "Common function ARG - must be 'up or 'down.
+Call `move-text--core' or `move-line--core' depends on situation."
+  (if (use-region-p)
+      (move-text--core arg)
+    (move-line--core arg)))
+
+
+;;;###autoload
+(defun move-text-line-up ()
+  "Common function to move selected text or line up to text.
+Call `move-text-line-up' with parameter."
+  (interactive)
+  (move-text-line--core 'up))
+
+
+;;;###autoload
+(defun move-text-line-down ()
+  "Common function to move selected text or line down to text.
+Call `move-text-line-up' with parameter."
+  (interactive)
+  (move-text-line--core 'down))
+
+(provide 'move-text-line)
+;; Local Variables:
+;; indent-tabs-mode: nil
+;; End:
+;;; move-text-line.el ends here
