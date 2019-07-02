@@ -1,0 +1,154 @@
+;;; nxml-xsd.el --- Add XSD-validation to nXML -*- coding: utf-8; lexical-binding: t -*-
+
+;; Author: DKrivets
+;; Created: 23 May 2019
+;; Version: 0.0.1
+;; Keywords: nxml, xsd, xml, validation, programming
+;; Homepage: https://github.com/dkrivets/text-buffer
+;; Package-Require: ((emacs "24"))
+
+;;; Commentary:
+
+
+;; Uses
+;; (add-to-list 'load-path "/home/Krivec/.emacs.d/plugins/nxml-xsd/nxml-xsd.el")
+;; (require 'nxml-xsd)
+;; (eval-after-load 'nxml-xsd
+;;   (eval-after-load 'nxml
+;;                    '(define-key nxml-mode-map (kbd "C-c v")  #'nxml-xsd))
+;;   (global-set-key (kbd "C-c v v") #'nxml-xsd-at-point))
+
+
+;;; Code:
+(require 'cl-lib)
+(require 'dash)
+
+(defvar nxml-xsd--xmllint "xmllint --schema %s %s --noout"
+  "Template to run xmllint by example:
+  'xmllint --schema yourxsd.xsd yourxml.xml --noout'.
+This  template shows only validation errors.")
+
+(defvar nxml-xsd--xmllint-at-point "echo %S | xmllint --schema %s --noout -"
+  "Template to run xmllint to validate text in buffer.")
+
+(defvar nxml-xsd--xmllint-version "xmllint --version"
+  "Template to run xmllint to show it version.")
+
+(defconst nxml-xsd--xmllint-version-resp08 "xmllint:"
+  "Part of response of 'xmllint --version'.
+It command must returns a response where first 8 symbols are 'xmllint:'")
+
+(defconst nxml-xsd--xmllint-fail "fails to validate"
+  "We have a trouble to validate XML.")
+
+(defconst nxml-xsd--error-buffer-name "*XML validate errors*"
+  "Error buffer name.")
+
+(defconst nxml-xsd--display-buffer-list-name "\\*XML validate errors\\*"
+  "Regexp of name for `display-buffer-list'.")
+
+
+(defun nxml-xsd--xmllintp ()
+  "Check that xmllint exists in OS.
+Returns 't' or 'nil'."
+  (let ((result-string (shell-command-to-string nxml-xsd--xmllint-version)))
+    ;;(message "resuxl %S -> %s" nxml-xsd--xmllint-version result-string)
+    ;;(message "subs -> %s" (substring result-string 0 8))
+    (if (string= (substring result-string 0 8) nxml-xsd--xmllint-version-resp08)
+        t
+      nil)))
+
+
+(defun nxml-xsd--core (cmd xml)
+  "Core of nxml-xsd.
+Run shell command  using CMD and XML as xml-filename or as temp-buffer."
+  (let  ((result-string (shell-command-to-string cmd)) ;; run command
+         (fail          nxml-xsd--xmllint-fail))       ;; fail message in respo
+    (message "%s" result-string)
+    (message "%s" fail)
+    (if (not (eql nil (string-match fail result-string)))
+        (let* ((bf-name (format "%s(%s)" nxml-xsd--error-buffer-name xml))
+               (b       (get-buffer bf-name))
+               (bf (if (not (eql nil b)) b (generate-new-buffer bf-name))))
+          (message "!!!!!")
+          (with-current-buffer bf
+            (insert result-string)
+            (display-buffer bf 'display-buffer-at-bottom  (selected-window))
+            (switch-to-buffer-other-frame bf)
+            (error (format "XML-file(%s) is not valid!" xml))) ))))
+
+
+(defun nxml-xsd--run (xml-file-path xsd-file-path)
+  "Run 'xmllint' by template `nxml-xsd--xmllint' to validate XML-file.
+Where arguments:
+  XML-FILE-PATH is a path to xml file
+  XSD-FILE-PATH is a path to xsd file."
+  (message "%s \n %s" xml-file-path (expand-file-name xml-file-path))
+  (let ((xml (expand-file-name xml-file-path))
+        (xsd (expand-file-name xsd-file-path)))
+    (let ((cmd (format nxml-xsd--xmllint xsd xml))) ;; format template to shell-command
+      (nxml-xsd--core cmd xml) )))
+
+
+(defun nxml-xsd--get-selected-text (start end)
+  "Get selected text in active buffer where START and END are text coordinates."
+  (interactive "r")
+  (if (use-region-p)
+      (buffer-substring-no-properties start end) ))
+
+
+(defun nxml-xsd--prompt ()
+  "Prompt to choose XSD file."
+  (interactive)
+  (read-file-name "Choose XSD-file: "
+                  (if (string-empty-p buffer-file-name)
+                      (file-name-directory buffer-file-name)
+                    (directory-files (expand-file-name "~/"))
+                    nil nil )))
+
+
+;;;###autoload
+(defun nxml-xsd-at-point ()
+  "Interactive variant of `nxml-xsd--run' which works with selected text in file.
+For example:
+  <CDF><list><a>2</a></list></CDF>"
+  (interactive)
+
+  (let ((xsd (nxml-xsd--prompt)))
+    ;; Check XSD extension
+    (if (not (string= "xsd" (file-name-extension xsd)))
+        (error (format "%s must be XSD." xsd)))
+    ;; Go forward
+    (let* ((b (if mark-active (min (point) (mark)) (point-min)))
+           (e (if mark-active (max (point) (mark)) (point-max)))
+           (text (nxml-xsd--get-selected-text b e)))
+      (message "(nxml-xsd--core %S %S)" (format nxml-xsd--xmllint-at-point text xsd) "at-point" )
+      (nxml-xsd--core (format nxml-xsd--xmllint-at-point text xsd) "at-point"))))
+
+
+
+;;;###autoload
+(defun nxml-xsd ()
+  "Interactive wrapper of `nxml-xsd--run' for validate XML by XSD."
+  (interactive)
+
+  (let ((xml (buffer-file-name))
+        (xsd (nxml-xsd--prompt)))
+    (if (and (not (string-empty-p xml)) (not (string-empty-p xsd)))
+        (progn
+          (if (not (string= "xml" (file-name-extension xml)))
+              (error (format "%s must be XML." xml)))
+          (if (not (string= "xsd" (file-name-extension xsd)))
+              (error (format "%s must be XSD." xsd)))
+          (message "(nxml-xsd--run %S %S)" xml xsd )
+          (nxml-xsd--run xml xsd))
+      (if (string-empty-p xml)
+          (error (format "XML-file path (%s) doesn't exists." xml))
+        (error (format "XSD-file path (%s) doesn't exists." xsd))))))
+
+
+;; Local Variables:
+;; indent-tabs-mode: nil
+;; End:
+(provide 'nxml-xsd)
+;;; nxml-xsd.el ends here
