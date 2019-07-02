@@ -1,0 +1,292 @@
+;;; nxml-xslt.el --- Add work with XSLT and XML to nXML -*- coding: utf-8; lexical-binding: t -*-
+
+;; Author: DKrivets
+;; Created: 29 May 2019
+;; Version: 0.0.1
+;; Keywords: nxml, xslt, xml, transformation, programming
+;; Homepage: 
+;; Package-Require: ((emacs "24"))
+
+;;; Commentary:
+
+
+;; Uses
+;; (add-to-list 'load-path "/home/Krivec/.emacs.d/plugins/nxml-xsd/nxml-xsd.el")
+;; (require 'nxml-xsd)
+;; (eval-after-load 'nxml-xsd
+;;   (eval-after-load 'nxml
+;;                    '(define-key nxml-mode-map (kbd "C-c v")  #'nxml-xsd))
+;;   (global-set-key (kbd "C-c v v") #'nxml-xsd-at-point))
+
+
+;;; Code:
+(require 'cl-lib)
+(require 'dash)
+
+(defvar nxml-xslt--transform "xsltproc %s %s"
+  "Template of shell command which transforms xml by xslt.
+  'xsltproc transformation.xslt your.xml'.")
+
+(defvar nxml-xslt--transform-xml "xsltproc %s %s | xmllint --format -"
+  "Template of shell command which transforms xml by xslt to other xml.
+  'xsltproc transformation.xslt your.xml | xmllint --format -'.")
+
+
+(defconst nxml-xslt--buffer-name "*XSLT result*"
+  "Error buffer name.")
+
+(defconst nxml-xslt--display-buffer-list-name "\\*XSLT result\\*"
+  "Regexp of name for `display-buffer-list'.")
+
+
+(defun nxml-xslt--check-output-type (is-xml)
+  "Check IS-XML as argument for output.  Value must be 'xml or nil."
+  (or is-xml (setq is-xml nil))
+  (if (or (eq is-xml 'xml) (null is-xml) )
+      is-xml
+    (error "Uncorrect type-argument value %s for output!" is-xml)))
+
+
+(defun nxml-xslt--check-type (type)
+  "Check TYPE.  Value must be 'xml or 'xslt."
+  (or type (setq type 'xml))
+  (if (or (eq type 'xml) (eq type 'xslt) )
+      type
+    (error "Uncorrect type-argument value %s!" type)))
+
+
+(defun nxml-xslt--core (cmd)
+  "Core of nxml-xslt.
+Run shell command  using CMD, XSLT as xslt-filename and XML as xml-filename.
+All messages wik be shown in buffer `nxml-xslt--buffer-name'"
+  (let  ((result-string (shell-command-to-string cmd))) ;; run command
+    (message "%s" result-string)
+    (message "%s" nxml-xslt--buffer-name)
+    (let* ((bf-name nxml-xslt--buffer-name)
+           (b       (get-buffer bf-name))
+           (bf      (if (not (eql nil b)) b (generate-new-buffer bf-name))))
+      (with-current-buffer bf
+        (beginning-of-buffer)
+        (insert (format "%s : ( %s ) Result:\n" (format-time-string "%Y-%m-%d %T") cmd ))
+        (insert result-string)
+        (insert "------------------------------------\n")
+        (insert "\n")
+        (beginning-of-buffer)
+        (display-buffer bf 'display-buffer-at-bottom  (selected-window))
+        (switch-to-buffer-other-frame bf)))))
+
+
+(defun nxml-xslt--run (xml-file-path xslt-file-path &optional is-xml)
+  "Run 'xsltproc' using `nxml-xslt--transform' or `nxml-xslt--transform-xml'.
+It process needs to transfrom xml by xslt.
+Where arguments:
+  XML-FILE-PATH is a path to xml file
+  XSLT-FILE-PATH is a path to xslt file.
+  IS-XML return result as xml, value must be 'xml or nil."
+  ;;(message "%s \n %s" xml-file-path (expand-file-name xml-file-path))
+
+  (message "inside of nxml-xslt--run" )
+  
+  (setq is-xml (nxml-xslt--check-output-type is-xml))
+  
+  (let ((xml  (expand-file-name xml-file-path))
+        (xslt (expand-file-name xslt-file-path)))
+    (let ((cmd     (format nxml-xslt--transform xslt xml))
+          (cmd-xml (format nxml-xslt--transform-xml xslt xml))) ;; format template to shell-command
+      (message "xml->%s" 'xml)
+      (message "cmd->%s" cmd )
+      (if (eq is-xml 'xml)
+          (nxml-xslt--core cmd-xml)
+        (nxml-xslt--core cmd) ))))
+
+
+(defun nxml-xslt--get-selected-text (start end)
+  "Get selected text in active buffer where START and END are text coordinates."
+  (interactive "r")
+  (if (use-region-p)
+      (buffer-substring-no-properties start end) ))
+
+
+(defun nxml-xslt--checkextension (type file)
+  "Check FILE extension by TYPE which core-function use."
+  ;; Check XSLT extension
+  (if (eq type 'xml)
+      (if (not (string= "xslt" (file-name-extension file)))
+          (error (format "%s must be XSLT." file))))
+  ;; Check XML extension
+  (if (eq type 'xslt)
+      (if (not (string= "xml" (file-name-extension file)))
+          (error (format "%s must be XML." file)))))
+      
+
+(defun nxml-xslt--prompt ( type )
+  "Prompt to choose XSLT or XML file.  It's depend on TYPE."
+  (interactive)
+  (let ((prompt (if (eq type 'xml) "Choose XML-file: " (if (eq type 'xslt) "Choose XSLT-file: "))))
+    (if (not (string-empty-p prompt))
+        (read-file-name prompt
+                        (if (string-empty-p buffer-file-name)
+                            (file-name-directory buffer-file-name)
+                          (directory-files (expand-file-name "~/"))
+                          nil nil )))))
+
+
+(defun nxml-xslt--at-point (type &optional is-xml)
+  "Common function to work with selected text.
+Arguments:
+  TYPE - type of code.
+  IS-XML - if equal 'xml when output text as XML, in other way - simple text.
+For example:
+  <CDF><list><a>2</a></list></CDF>"
+  (message "nxml-xslt--at-point -> %s %s" type is-xml)
+  (setq is-xml (nxml-xslt--check-output-type is-xml))
+  (setq type   (nxml-xslt--check-type type))
+
+  ;; Call promt
+  (let ((prompt-val (if (eq type 'xml) (nxml-xslt--prompt 'xslt)
+                      (if (eq type 'xslt (nxml-xslt--prompt 'xml))))))
+
+    ;; Check XSLT or XML file extension
+    (nxml-xslt--checkextension type prompt-val)
+    
+    ;; Go forward
+    (let* ((b (if mark-active (min (point) (mark)) (point-min)))
+           (e (if mark-active (max (point) (mark)) (point-max)))
+           (text (nxml-xslt--get-selected-text b e)))
+      (message "selected text: \n")
+      (message "    %s" text)
+        
+      (cond  ((eq type 'xml)   ;; If text is XML
+              (if (eq is-xml nil)
+                  (nxml-xslt--core (format nxml-xslt--transform prompt-val (format "<(echo %S)" text)) )
+                (if (eq is-xml 'xml)
+                    (nxml-xslt--core (format nxml-xslt--transform-xml prompt-val (format "<(echo %S)" text)) ))))
+             ((eq type 'xslt)  ;; If text is XSLT
+              (if (eq is-xml nil)
+                  (nxml-xslt--core (format nxml-xslt--transform (format "<(echo %S)" text) prompt-val) )
+                (if (eq is-xml 'xml)
+                    (nxml-xslt--core (format nxml-xslt--transform-xml (format "<(echo %S)" text) prompt-val)))))))))
+
+
+(defun nxml-xslt-xml-at-point ()
+  "The aim of this function is to get selected text and transform it by xslt.
+Its a wrapper for `nxml-xslt--at-point' with pre-filled arguments."
+  (interactive)
+  (nxml-xslt--at-point 'xml))
+
+
+(defun nxml-xslt-xml-as-xml-at-point ()
+  "The aim of this function is to get selected text and transform it by xslt.
+It's a best way for xml-result cause it processed by xmllint for pretty-print.
+Its a wrapper for `nxml-xslt--at-point' with pre-filled arguments."
+  (interactive)
+  (message "nxml-xslt-xml-as-xml-at-point is started")
+  (nxml-xslt--at-point 'xml 'xml)
+  (message "nxml-xslt-xml-as-xml-at-point is finished"))
+
+
+(defun nxml-xslt-xslt-at-point ()
+  "The aim of this function is to use selected text for transformation xml.
+Its a wrapper for `nxml-xslt--at-point' with pre-filled arguments."  
+  (interactive)
+  (nxml-xslt--at-point 'xslt nil))
+
+
+(defun nxml-xslt-xslt-as-xml-at-point ()
+  "The aim of this function is to use selected text for transformation xml.
+It's a best way for xml-result cause it processed by xmllint for pretty-print.
+Its a wrapper for `nxml-xslt--at-point' with pre-filled arguments."
+  (interactive)
+  (nxml-xslt--at-point 'xslt 'xml))
+
+
+(defun nxml-xslt--call (type &optional is-xml)
+  "Common function for working with transformation with buffer opened file.
+Arguments:
+  TYPE - type of code.
+  IS-XML - if equal 'xml when output text as XML, in other way - simple text."
+
+  (setq type   (nxml-xslt--check-type type))
+  (setq is-xml (nxml-xslt--check-output-type is-xml))
+  
+  (let ((bfn        (buffer-file-name))
+        (prompt-val (if (eq type 'xml) (nxml-xslt--prompt 'xslt)
+                        (if (eq type 'xslt (nxml-xslt--prompt 'xml))))))
+    (if (and (not (string-empty-p bfn)) (not (string-empty-p prompt-val)))
+        (progn
+          (nxml-xslt--checkextension type prompt-val)
+
+          (cond ((eq type 'xml) (nxml-xslt--run bfn prompt-val is-xml))
+                ((eq type 'xslt) (nxml-xslt--run prompt-val bfn is-xml))))
+      (if (string-empty-p bfn)
+          (error "Buffer doesn't consist file-name!")
+        (error "You must be choose file!")))))
+
+
+(defun nxml-xslt-xml ()
+  "Interactive wrapper of `nxml-xslt--call'.
+Run from XML buffer and will ask about XSLT-file."  
+  (interactive)
+  (nxml-xslt--call 'xml))
+
+
+(defun nxml-xslt-xml-as-xml ()
+  "Interactive wrapper of `nxml-xslt--call'.
+Run from XML buffer and will ask about XSLT-file and process by pretty-print."  
+  (interactive)
+  (nxml-xslt--call 'xml 'xml))
+
+
+(defun nxml-xslt-xslt ()
+  "Interactive wrapper of `nxml-xslt--call'.
+Run from XSLT buffer and will ask about XML-file."
+  (interactive)
+  (nxml-xslt--call 'xslt))
+
+
+(defun nxml-xslt-xslt-as-xml ()
+  "Interactive wrapper of `nxml-xslt--call'.
+Run from XSLT buffer and will ask about XML-file and process by pretty-print."
+  (interactive)
+  (nxml-xslt--call 'xslt 'xml))
+
+
+;;;###autoload
+(defun nxml-xslt ()
+  "Interactive function.
+Uses 'buffer-file-name'.
+And call `nxml-xslt-xslt', `nxml-xslt-xml-as-xml' and
+`nxml-xslt-xml'."
+  (interactive)
+  (let ((bfe (file-name-extension (buffer-file-name))))
+    (cond ((string= bfe "xslt")
+           (nxml-xslt-xslt))
+          ((string= bfe "xml")
+           (let ((res (yes-or-no-p "Will final resault be an XML?")))
+             (cond ((eq res t)
+                    (nxml-xslt-xml-as-xml))
+                   ((eq res nil)
+                    (nxml-xslt-xml))))))))
+
+
+;;;###autoload
+(defun nxml-xslt-at-point ()
+  "Interactive function to use it at cursor point."
+  (interactive)
+  (let ((is-xml (yes-or-no-p "Is part of text xml?"))
+        (res (yes-or-no-p "Will final resault be an XML?")))
+    (cond ((and is-xml res)
+           (nxml-xslt-xml-as-xml-at-point))
+          ((and is-xml (null res))
+           (nxml-xslt-xml-at-point))
+          ((and (null is-xml) res)
+           (nxml-xslt-xslt-as-xml-at-point))
+          ((and (null is-xml) (null res))
+           (nxml-xslt-xslt-at-point)))))
+
+
+;; Local Variables:
+;; indent-tabs-mode: nil
+;; End:
+(provide 'nxml-xslt)
+;;; nxml-xslt.el ends here
