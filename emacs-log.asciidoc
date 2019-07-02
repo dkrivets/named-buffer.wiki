@@ -1,0 +1,91 @@
+;;; emacs-log.el --- log -*- coding: utf-8; lexical-binding: t -*-
+
+;; Author: DKrivets
+;; Created: 14 Jun 2018
+;; Version: 0.0.1
+;; Keywords: log
+;; Homepage: https://github.com/dkrivets/emacs-log
+;; Package-Require: ((emacs "24"))
+
+;;; Commentary:
+
+;; TEST
+;;(progn
+;;  (log-create "TEST" "./")
+;;  (log-info "Ha-ah")
+;;  (log-info "Ho-ho")
+;;  )
+;;
+;; This code creates log file like TEST_YYYYMMDD.log
+;; And some text would be added:
+;; 14.06.2019 11:32:43 +0300 INFO message:Process "TEST" has been started
+;; 14.06.2019 11:32:43 +0300 INFO message:Ha-ah
+;; 14.06.2019 11:32:43 +0300 INFO message:Ho-ho
+
+;;; Code:
+(defvar log-format      "%s %s Message:%S" "Log string row format.")
+(defvar log-date-format "%d.%m.%Y %T %z"   "Log date format.")
+(defvar log-type        'debug             "Log type.  Needs to log specific type messages.")
+(defvar log-file-format "%s_%s.log"        "Format log file.")
+(defvar log-file-name   ""                 "Log file name.")
+(defvar log-process     ""                 "Log process name.")
+
+
+(defun log--write-to-file ( message )
+  "Write MESSAGE to file."
+  (if (> (length log-file-name) 0)
+      (with-temp-buffer
+	(insert (format "%s\n" message))
+	(write-region (point-min) (point-max) log-file-name t))))
+
+
+;;;###autoload
+(defun log-create (process-name log-file-path)
+  "Create file using PROCESS-NAME and LOG-FILE-PATH.
+At begining, writes one message."
+  (setq log-process process-name)
+  ;; Calc file name
+  (let ((file-name (format log-file-format log-process (format-time-string "%Y%m%d"))))
+    (setq log-file-name file-name)
+    ;; Calc path
+    (let ((log-file  (concat (file-name-as-directory log-file-path) log-file-name)))
+      (setq log-file-name log-file)
+      ;;(with-temp-log log-file-name
+      ;;		     (log-info (format "Process %S has been started" log-process)))
+      (log-info (format "Process %S has been started" log-process)) )))
+
+
+(defun log--message ( type message )
+  "Message log.  Common function.  TYPE MESSAGE."
+  (if (member type (list 'info 'error 'debug))
+      (let ((show nil))
+	(if (eql log-type 'debug)
+	    (setq show t))
+	(if (and (eql log-type 'error) (eql type 'error))
+	    (setq show t))
+	;; Write text
+	(if show
+	    (let ((formatted-message (format  log-format (format-time-string log-date-format) (upcase (symbol-name type)) message )))
+	      ;; Send to *Message* buffer
+	      (message formatted-message)
+	      ;; Write to file
+	      (log--write-to-file formatted-message))))))
+
+
+;;;###autoload
+(defun log-info (message)
+  "Wrapper `log--message' for output only INFO type MESSAGE."
+  (log--message 'info message))
+
+
+;;;###autoload
+(defun log-error (message)
+  "Wrapper `log--message' for output only ERROR type MESSAGE."
+  (log--message 'error message))
+
+
+(provide 'emacs-log.el)
+;; Local Variables:
+;; indent-tabs-mode: nil
+;; End:
+;;; emacs-log.el ends here
